@@ -23,6 +23,9 @@ COURSES = {
 # 学生选课记录
 STUDENT_ENROLLMENTS = {}
 
+# 自动选课结果通知
+ENROLLMENT_NOTIFICATIONS = {}
+
 # 自动刷新任务
 REFRESH_TASKS = {}
 
@@ -43,38 +46,51 @@ def auto_refresh_course(course_id, student_id, interval=3):
         time.sleep(interval)
 
 class AutoEnrollEngine:
-    """自动选课引擎"""
+    """自动选课引擎 - 检测到空位自动选课"""
+    
+    monitoring = {}  # 存储监控的任务
     
     @staticmethod
     def start_monitoring(course_id, student_id, callback):
-        """开始监控课程"""
+        """开始监控课程，有空位时自动选课"""
         key = f"{course_id}_{student_id}"
-        REFRESH_TASKS[key] = True
+        AutoEnrollEngine.monitoring[key] = True
         
         # 后台启动监控线程
         thread = threading.Thread(
-            target=AutoEnrollEngine._monitor_course,
+            target=AutoEnrollEngine._monitor_and_enroll,
             args=(course_id, student_id, callback)
         )
         thread.daemon = True
         thread.start()
     
     @staticmethod
-    def _monitor_course(course_id, student_id, callback):
-        """监控课程空位"""
-        course = COURSES.get(course_id)
-        
-        while key := f"{course_id}_{student_id}" in REFRESH_TASKS:
-            if not REFRESH_TASKS.get(key, False):
+    def _monitor_and_enroll(course_id, student_id, callback):
+        """监控课程，有空位时自动选课"""
+        while key := f"{course_id}_{student_id}" in AutoEnrollEngine.monitoring:
+            if not AutoEnrollEngine.monitoring.get(key, False):
                 break
                 
+            course = COURSES.get(course_id)
             if course and course['enrolled'] < course['total']:
-                # 有空位，触发回调
+                # 有空位！自动选课
+                course['enrolled'] += 1
+                
+                # 记录学生选课
+                if student_id not in STUDENT_ENROLLMENTS:
+                    STUDENT_ENROLLMENTS[student_id] = []
+                STUDENT_ENROLLMENTS[student_id].append(course_id)
+                
+                # 停止监控
+                AutoEnrollEngine.stop_monitoring(course_id, student_id)
+                
+                # 回调通知
                 callback({
+                    'success': True,
                     'course_id': course_id,
+                    'course_name': course['name'],
                     'student_id': student_id,
-                    'available': course['total'] - course['enrolled'],
-                    'message': f'有空位了！剩余 {course["total"] - course["enrolled"]} 个名额'
+                    'message': f'🎉 自动选课成功！{course["name"]}'
                 })
                 break
             
@@ -84,7 +100,7 @@ class AutoEnrollEngine:
     def stop_monitoring(course_id, student_id):
         """停止监控"""
         key = f"{course_id}_{student_id}"
-        REFRESH_TASKS[key] = False
+        AutoEnrollEngine.monitoring[key] = False
 
 @app.route('/')
 def index():
@@ -108,7 +124,7 @@ def get_courses():
 
 @app.route('/api/monitor/start', methods=['POST'])
 def start_monitor():
-    """开始监控课程"""
+    """开始监控课程，检测到空位自动选课"""
     data = request.json
     course_id = data.get('course_id')
     student_id = data.get('student_id')
@@ -118,19 +134,28 @@ def start_monitor():
     
     course = COURSES[course_id]
     if course['enrolled'] >= course['total']:
-        # 课程已满，启动监控
+        # 课程已满，启动自动监控+选课
         AutoEnrollEngine.start_monitoring(
             course_id, 
             student_id,
-            lambda result: print(f"Course {result['course_id']} available!")
+            lambda result: ENROLLMENT_NOTIFICATIONS[student_id] = result
         )
         return jsonify({
             "success": True, 
-            "message": f"已启动监控，有空位时会通知你",
-            "monitoring": True
+            "message": f"⏰ 已启动自动抢课，系统会每2秒检测，有空位立即自动选课！",
+            "monitoring": True,
+            "auto_enroll": True
         })
     
     return jsonify({"success": True, "message": "课程还有空位，请尽快选课！"})
+
+@app.route('/api/notification/<student_id>')
+def check_notification(student_id):
+    """检查是否有自动选课结果"""
+    notification = ENROLLMENT_NOTIFICATIONS.pop(student_id, None)
+    if notification:
+        return jsonify(notification)
+    return jsonify({"notification": None})
 
 @app.route('/api/monitor/stop', methods=['POST'])
 def stop_monitor():

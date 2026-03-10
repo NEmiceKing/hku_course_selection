@@ -313,6 +313,23 @@
         // Load courses initially and refresh every 3 seconds
         loadCourses();
         setInterval(loadCourses, 3000);
+        
+        // Check for auto-enrollment notifications every second
+        setInterval(checkNotification, 1000);
+        
+        async function checkNotification() {
+            if (!studentId) return;
+            
+            try {
+                const res = await fetch(`/api/notification/${studentId}`);
+                const data = await res.json();
+                
+                if (data.notification && data.notification.success) {
+                    showAlert(data.notification.message, 'success');
+                    loadCourses();
+                }
+            } catch(e) {}
+        }
     </script>
 </body>
 </html>
