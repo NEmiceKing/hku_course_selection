@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HKU Course Selection System</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #0066cc 0%, #004499 100%);
+            min-height: 100vh;
+            color: #333;
+        }
+        header {
+            background: white;
+            padding: 15px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .logo { font-size: 24px; font-weight: bold; color: #0066cc; }
+        .student-info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .student-id {
+            padding: 8px 15px;
+            border: 2px solid #0066cc;
+            border-radius: 20px;
+            font-size: 14px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 30px auto;
+            padding: 0 20px;
+        }
+        
+        .tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        .tab {
+            background: rgba(255,255,255,0.2);
+            padding: 12px 24px;
+            border-radius: 25px;
+            color: white;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.3s;
+        }
+        .tab.active {
+            background: white;
+            color: #0066cc;
+        }
+        
+        .course-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 20px;
+        }
+        
+        .course-card {
+            background: white;
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+        .course-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 15px;
+        }
+        .course-code {
+            background: #0066cc;
+            color: white;
+            padding: 5px 12px;
+            border-radius: 15px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        .course-credits {
+            background: #FFD700;
+            color: #333;
+            padding: 5px 12px;
+            border-radius: 15px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .course-name {
+            font-size: 18px;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        .course-professor {
+            color: #666;
+            font-size: 14px;
+            margin-bottom: 15px;
+        }
+        
+        .course-stats {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 15px;
+        }
+        .stat {
+            text-align: center;
+            flex: 1;
+            padding: 10px;
+            background: #f5f5f5;
+            border-radius: 10px;
+        }
+        .stat-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #0066cc;
+        }
+        .stat-label {
+            font-size: 12px;
+            color: #666;
+        }
+        
+        .enroll-btn {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(135deg, #0066cc 0%, #004499 100%);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .enroll-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(0,102,204,0.3);
+        }
+        .enroll-btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .enroll-btn.enrolled {
+            background: #00aa00;
+        }
+        .enroll-btn.waitlist {
+            background: #FFA500;
+        }
+        
+        /* My Courses Tab */
+        .my-courses {
+            background: white;
+            border-radius: 16px;
+            padding: 25px;
+        }
+        .my-courses h2 {
+            margin-bottom: 20px;
+            color: #0066cc;
+        }
+        .enrolled-course {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px;
+            background: #f5f5f5;
+            border-radius: 10px;
+            margin-bottom: 10px;
+        }
+        .enrolled-course.success {
+            background: #e0ffe0;
+        }
+        .enrolled-course.waitlist {
+            background: #fff3e0;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: white;
+        }
+        
+        /* Alert */
+        .alert {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 5px 30px rgba(0,0,0,0.2);
+            z-index: 1000;
+            display: none;
+        }
+        .alert.show { display: block; }
+        .alert.success { border-left: 4px solid #00aa00; }
+        .alert.error { border-left: 4px solid #ff416c; }
+        .alert.waitlist { border-left: 4px solid #FFA500; }
+        
+        @media (max-width: 600px) {
+            header { flex-direction: column; gap: 10px; }
+            .course-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="logo">🎓 HKU Course Selection</div>
+        <div class="student-info">
+            <input type="text" class="student-id" id="studentId" placeholder="Enter Student ID" value="COMP001">
+        </div>
+    </header>
+    
+    <div class="container">
+        <div class="tabs">
+            <div class="tab active" onclick="switchTab('courses')">Course Catalog</div>
+            <div class="tab" onclick="switchTab('my')">My Courses</div>
+        </div>
+        
+        <div id="coursesTab">
+            <div class="course-grid" id="courseGrid">
+                <div class="loading">Loading courses...</div>
+            </div>
+        </div>
+        
+        <div id="myTab" style="display: none;">
+            <div class="my-courses">
+                <h2>📚 My Enrolled Courses</h2>
+                <div id="enrolledList">
+                    <p style="color:#666;text-align:center;">No courses enrolled yet</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="alert" id="alert"></div>
+    
+    <script>
+        let currentTab = 'courses';
+        
+        function switchTab(tab) {
+            currentTab = tab;
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            document.getElementById('coursesTab').style.display = tab === 'courses' ? 'block' : 'none';
+            document.getElementById('myTab').style.display = tab === 'my' ? 'block' : 'none';
+            
+            if (tab === 'my') loadMyCourses();
+        }
+        
+        async function loadCourses() {
+            const res = await fetch('/api/courses');
+            const courses = await res.json();
+            const studentId = document.getElementById('studentId').value;
+            
+            // Get my courses
+            let myCourses = [];
+            try {
+                const myRes = await fetch(`/api/my-courses/${studentId}`);
+                const myData = await myRes.json();
+                myCourses = [...myData.enrolled.map(c => c.id), ...myData.waitlisted.map(c => c.id)];
+            } catch(e) {}
+            
+            document.getElementById('courseGrid').innerHTML = courses.map(c => {
+                const isEnrolled = myCourses.includes(c.id);
+                const isWaitlisted = myCourses.includes(`${c.id}_waitlist`);
+                const available = c.total - c.enrolled;
+                
+                let btnClass = '';
+                let btnText = 'Enroll';
+                let disabled = '';
+                
+                if (isEnrolled) {
+                    btnClass = 'enrolled';
+                    btnText = '✓ Enrolled';
+                    disabled = 'disabled';
+                } else if (isWaitlisted) {
+                    btnClass = 'waitlist';
+                    btnText = '⏳ Waitlisted';
+                    disabled = 'disabled';
+                } else if (available <= 0) {
+                    btnText = 'Full';
+                    disabled = 'disabled';
+                }
+                
+                return `
+                    <div class="course-card">
+                        <div class="course-header">
+                            <span class="course-code">${c.id}</span>
+                            <span class="course-credits">${c.credits} Credits</span>
+                        </div>
+                        <div class="course-name">${c.name}</div>
+                        <div class="course-professor">👨‍🏫 ${c.professor}</div>
+                        <div class="course-stats">
+                            <div class="stat">
+                                <div class="stat-value">${c.total}</div>
+                                <div class="stat-label">Total</div>
+                            </div>
+                            <div class="stat">
+                                <div class="stat-value" style="color: ${available < 10 ? '#ff416c' : '#00aa00'}">${available}</div>
+                                <div class="stat-label">Available</div>
+                            </div>
+                            <div class="stat">
+                                <div class="stat-value">${c.waitlist}</div>
+                                <div class="stat-label">Waitlist</div>
+                            </div>
+                        </div>
+                        <button class="enroll-btn ${btnClass}" ${disabled} onclick="enroll('${c.id}')">
+                            ${btnText}
+                        </button>
+                    </div>
+                `;
+            }).join('');
+        }
+        
+        async function enroll(courseId) {
+            const studentId = document.getElementById('studentId').value;
+            if (!studentId) {
+                showAlert('Please enter your Student ID', 'error');
+                return;
+            }
+            
+            const btn = event.target;
+            btn.disabled = true;
+            btn.textContent = 'Processing...';
+            
+            try {
+                const res = await fetch('/api/enroll', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({course_id: courseId, student_id: studentId})
+                });
+                
+                const data = await res.json();
+                
+                if (data.success) {
+                    showAlert('Enrollment request submitted!', 'success');
+                } else {
+                    showAlert(data.message, 'error');
+                }
+                
+                loadCourses();
+                
+            } catch(e) {
+                showAlert('Error: ' + e.message, 'error');
+                loadCourses();
+            }
+        }
+        
+        async function loadMyCourses() {
+            const studentId = document.getElementById('studentId').value;
+            if (!studentId) return;
+            
+            const res = await fetch(`/api/my-courses/${studentId}`);
+            const data = await res.json();
+            
+            let html = '';
+            
+            if (data.enrolled.length > 0) {
+                html += '<h3 style="color:#00aa00;margin: 15px 0;">✓ Enrolled Courses</h3>';
+                data.enrolled.forEach(c => {
+                    html += `
+                        <div class="enrolled-course success">
+                            <div>
+                                <strong>${c.id}</strong> - ${c.name}
+                            </div>
+                            <span>✓ Confirmed</span>
+                        </div>
+                    `;
+                });
+            }
+            
+            if (data.waitlisted.length > 0) {
+                html += '<h3 style="color:#FFA500;margin: 15px 0;">⏳ Waitlisted Courses</h3>';
+                data.waitlisted.forEach(c => {
+                    html += `
+                        <div class="enrolled-course waitlist">
+                            <div>
+                                <strong>${c.id}</strong> - ${c.name}
+                            </div>
+                            <span>Waiting</span>
+                        </div>
+                    `;
+                });
+            }
+            
+            if (!html) html = '<p style="color:#666;text-align:center;">No courses enrolled yet</p>';
+            
+            document.getElementById('enrolledList').innerHTML = html;
+        }
+        
+        function showAlert(message, type) {
+            const alert = document.getElementById('alert');
+            alert.textContent = message;
+            alert.className = `alert show ${type}`;
+            setTimeout(() => alert.classList.remove('show'), 3000);
+        }
+        
+        // Load courses on start
+        loadCourses();
+        setInterval(loadCourses, 5000);
+    </script>
+</body>
+</html>
