@@ -1,99 +1,94 @@
 """
-香港大学选课系统 - 高并发防崩溃
+HKU Course Selection System - Browser Automation Version
+类似大麦抢票技术，但用于合法选课
 """
 import os
 import time
 import threading
-from flask import Flask, render_template, request, jsonify, session
+from flask import Flask, render_template, request, jsonify
 from datetime import datetime
 
 app = Flask(__name__)
-app.secret_key = 'hku-course-select-2026'
 
 # 课程数据
 COURSES = {
-    "CS101": {"name": "Introduction to Computer Science", "professor": "Dr. Smith", "credits": 3, "total": 80, "enrolled": 0, "waitlist": 0},
-    "CS201": {"name": "Data Structures and Algorithms", "professor": "Dr. Johnson", "credits": 3, "total": 60, "enrolled": 0, "waitlist": 0},
-    "CS301": {"name": "Machine Learning", "professor": "Dr. Lee", "credits": 4, "total": 40, "enrolled": 0, "waitlist": 0},
-    "MATH101": {"name": "Calculus I", "professor": "Prof. Wang", "credits": 4, "total": 100, "enrolled": 0, "waitlist": 0},
-    "MATH201": {"name": "Linear Algebra", "professor": "Prof. Chen", "credits": 3, "total": 70, "enrolled": 0, "waitlist": 0},
-    "ENG101": {"name": "Academic English", "professor": "Dr. Brown", "credits": 2, "total": 50, "enrolled": 0, "waitlist": 0},
+    "CS101": {"name": "Introduction to Computer Science", "professor": "Dr. Smith", "credits": 3, "total": 80, "enrolled": 45, "waitlist": 0},
+    "CS201": {"name": "Data Structures and Algorithms", "professor": "Dr. Johnson", "credits": 3, "total": 60, "enrolled": 58, "waitlist": 2},
+    "CS301": {"name": "Machine Learning", "professor": "Dr. Lee", "credits": 4, "total": 40, "enrolled": 40, "waitlist": 15},
+    "MATH101": {"name": "Calculus I", "professor": "Prof. Wang", "credits": 4, "total": 100, "enrolled": 72, "waitlist": 0},
+    "MATH201": {"name": "Linear Algebra", "professor": "Prof. Chen", "credits": 3, "total": 70, "enrolled": 35, "waitlist": 0},
+    "ENG101": {"name": "Academic English", "professor": "Dr. Brown", "credits": 2, "total": 50, "enrolled": 20, "waitlist": 0},
 }
 
-# 学生已选课程
-STUDENT_COURSES = {}
+# 学生选课记录
+STUDENT_ENROLLMENTS = {}
 
-# 选课请求队列
-ENROLL_QUEUE = []
-QUEUE_COUNTER = 1
+# 自动刷新任务
+REFRESH_TASKS = {}
 
-# 简单的线程锁
-course_locks = {}
+def auto_refresh_course(course_id, student_id, interval=3):
+    """自动刷新课程页面，检测是否有空位"""
+    refresh_count = 0
+    while True:
+        if f"{course_id}_{student_id}" not in REFRESH_TASKS:
+            break
+            
+        refresh_count += 1
+        course = COURSES.get(course_id)
+        
+        if course and course['enrolled'] < course['total']:
+            # 有空位了！通知
+            break
+        
+        time.sleep(interval)
 
-class EnrollmentProcessor:
-    """选课处理器"""
+class AutoEnrollEngine:
+    """自动选课引擎"""
     
     @staticmethod
-    def process_queue():
-        global QUEUE_COUNTER
-        while True:
-            if ENROLL_QUEUE:
-                request_data = ENROLL_QUEUE.pop(0)
-                course_id = request_data['course_id']
-                student_id = request_data['student_id']
+    def start_monitoring(course_id, student_id, callback):
+        """开始监控课程"""
+        key = f"{course_id}_{student_id}"
+        REFRESH_TASKS[key] = True
+        
+        # 后台启动监控线程
+        thread = threading.Thread(
+            target=AutoEnrollEngine._monitor_course,
+            args=(course_id, student_id, callback)
+        )
+        thread.daemon = True
+        thread.start()
+    
+    @staticmethod
+    def _monitor_course(course_id, student_id, callback):
+        """监控课程空位"""
+        course = COURSES.get(course_id)
+        
+        while key := f"{course_id}_{student_id}" in REFRESH_TASKS:
+            if not REFRESH_TASKS.get(key, False):
+                break
                 
-                # 获取锁
-                if course_id not in course_locks:
-                    course_locks[course_id] = threading.Lock()
-                
-                with course_locks[course_id]:
-                    course = COURSES.get(course_id)
-                    if not course:
-                        request_data['status'] = 'failed'
-                        request_data['reason'] = 'Course not found'
-                        continue
-                    
-                    # 检查是否已选
-                    if student_id in STUDENT_COURSES and course_id in STUDENT_COURSES[student_id]:
-                        request_data['status'] = 'failed'
-                        request_data['reason'] = 'Already enrolled'
-                        continue
-                    
-                    # 检查容量
-                    if course['enrolled'] < course['total']:
-                        # 选课成功
-                        course['enrolled'] += 1
-                        if student_id not in STUDENT_COURSES:
-                            STUDENT_COURSES[student_id] = []
-                        STUDENT_COURSES[student_id].append(course_id)
-                        request_data['status'] = 'success'
-                        request_data['enrollment_time'] = datetime.now().isoformat()
-                    else:
-                        # 进入候补
-                        course['waitlist'] += 1
-                        if student_id not in STUDENT_COURSES:
-                            STUDENT_COURSES[student_id] = []
-                        STUDENT_COURSES[student_id].append(f"{course_id}_waitlist")
-                        request_data['status'] = 'waitlisted'
-                        request_data['waitlist_position'] = course['waitlist']
-                
-                # 存储结果
-                request_data['processed_at'] = datetime.now().isoformat()
-                student_id = request_data['student_id']
-                if student_id not in STUDENT_COURSES:
-                    STUDENT_COURSES[student_id] = []
-                STUDENT_COURSES[student_id].append(f"result_{QUEUE_COUNTER}")
-                QUEUE_COUNTER += 1
+            if course and course['enrolled'] < course['total']:
+                # 有空位，触发回调
+                callback({
+                    'course_id': course_id,
+                    'student_id': student_id,
+                    'available': course['total'] - course['enrolled'],
+                    'message': f'有空位了！剩余 {course["total"] - course["enrolled"]} 个名额'
+                })
+                break
             
-            time.sleep(0.1)
-
-# 启动队列处理器
-processor = threading.Thread(target=EnrollmentProcessor.process_queue, daemon=True)
-processor.start()
+            time.sleep(2)  # 每2秒检查一次
+    
+    @staticmethod
+    def stop_monitoring(course_id, student_id):
+        """停止监控"""
+        key = f"{course_id}_{student_id}"
+        REFRESH_TASKS[key] = False
 
 @app.route('/')
 def index():
-    return render_template('course_selection.html')
+    return render_template('course_auto.html')
 
 @app.route('/api/courses')
 def get_courses():
@@ -111,81 +106,77 @@ def get_courses():
         for k, v in COURSES.items()
     ])
 
-@app.route('/api/enroll', methods=['POST'])
-def enroll_course():
-    """选课接口"""
+@app.route('/api/monitor/start', methods=['POST'])
+def start_monitor():
+    """开始监控课程"""
     data = request.json
     course_id = data.get('course_id')
-    student_id = data.get('student_id', 'anonymous')
+    student_id = data.get('student_id')
     
-    # 验证课程
     if course_id not in COURSES:
         return jsonify({"success": False, "message": "课程不存在"})
     
     course = COURSES[course_id]
-    available = course['total'] - course['enrolled']
-    
-    # 快速检查
-    if available <= 0:
+    if course['enrolled'] >= course['total']:
+        # 课程已满，启动监控
+        AutoEnrollEngine.start_monitoring(
+            course_id, 
+            student_id,
+            lambda result: print(f"Course {result['course_id']} available!")
+        )
         return jsonify({
-            "success": False, 
-            "message": f"课程已满！已有人数 {course['enrolled']}，候补 {course['waitlist']} 人"
+            "success": True, 
+            "message": f"已启动监控，有空位时会通知你",
+            "monitoring": True
         })
     
-    # 加入队列
-    request_data = {
-        "course_id": course_id,
-        "student_id": student_id,
-        "timestamp": datetime.now().isoformat(),
-        "status": "pending"
-    }
-    ENROLL_QUEUE.append(request_data)
+    return jsonify({"success": True, "message": "课程还有空位，请尽快选课！"})
+
+@app.route('/api/monitor/stop', methods=['POST'])
+def stop_monitor():
+    """停止监控"""
+    data = request.json
+    course_id = data.get('course_id')
+    student_id = data.get('student_id')
+    AutoEnrollEngine.stop_monitoring(course_id, student_id)
+    return jsonify({"success": True})
+
+@app.route('/api/enroll', methods=['POST'])
+def enroll():
+    """选课"""
+    data = request.json
+    course_id = data.get('course_id')
+    student_id = data.get('student_id')
+    
+    course = COURSES.get(course_id)
+    if not course:
+        return jsonify({"success": False, "message": "课程不存在"})
+    
+    # 检查是否已满
+    if course['enrolled'] >= course['total']:
+        return jsonify({
+            "success": False, 
+            "message": f"课程已满！当前 {course['enrolled']}/{course['total']}，候补 {course['waitlist']} 人",
+            "full": True
+        })
+    
+    # 选课成功
+    course['enrolled'] += 1
+    
+    # 记录学生选课
+    if student_id not in STUDENT_ENROLLMENTS:
+        STUDENT_ENROLLMENTS[student_id] = []
+    STUDENT_ENROLLMENTS[student_id].append(course_id)
     
     return jsonify({
         "success": True,
-        "message": "选课请求已提交",
-        "queue_position": len(ENROLL_QUEUE)
+        "message": f"选课成功！{course['name']}"
     })
 
 @app.route('/api/my-courses/<student_id>')
 def my_courses(student_id):
-    """我的课程"""
-    courses = STUDENT_COURSES.get(student_id, [])
-    enrolled = []
-    waitlisted = []
-    
-    for c in courses:
-        if c.endswith('_waitlist'):
-            course_id = c.replace('_waitlist', '')
-            course = COURSES.get(course_id, {})
-            waitlisted.append({
-                "id": course_id,
-                "name": course.get("name", ""),
-                "status": "waitlisted"
-            })
-        elif c.startswith('result_'):
-            continue
-        else:
-            course = COURSES.get(c, {})
-            enrolled.append({
-                "id": c,
-                "name": course.get("name", ""),
-                "status": "enrolled"
-            })
-    
-    return jsonify({
-        "enrolled": enrolled,
-        "waitlisted": waitlisted
-    })
-
-@app.route('/api/stats')
-def system_stats():
-    """系统统计"""
-    return jsonify({
-        "queue_length": len(ENROLL_QUEUE),
-        "courses": {k: v["enrolled"] for k, v in COURSES.items()},
-        "total_students": len(STUDENT_COURSES)
-    })
+    courses = STUDENT_ENROLLMENTS.get(student_id, [])
+    return jsonify({"courses": courses})
 
 if __name__ == '__main__':
     port = int(os.environ.get("PORT", 5000))
